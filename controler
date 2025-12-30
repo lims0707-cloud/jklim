@@ -1,0 +1,80 @@
+using System;
+using System.IO;
+using System.IO.Ports;
+using System.Windows.Forms;
+
+namespace CameraController
+{
+    public partial class MainForm : Form
+    {
+        private SerialPort _serialPort;
+        private int _totalPhotos = 24;
+        private int _currentPhotos = 0;
+
+        public MainForm()
+        {
+            InitializeComponent();
+            LoadPorts();
+        }
+
+        private void LoadPorts()
+        {
+            string[] ports = SerialPort.GetPortNames();
+            comboBoxPorts.Items.AddRange(ports);
+        }
+
+        private void btnConnect_Click(object sender, EventArgs e)
+        {
+            try {
+                _serialPort = new SerialPort(comboBoxPorts.Text, 9600);
+                _serialPort.DataReceived += SerialPort_DataReceived;
+                _serialPort.Open();
+                Log("시스템 연결 성공.");
+            } catch (Exception ex) {
+                MessageBox.Show("연결 실패: " + ex.Message);
+            }
+        }
+
+        private void SerialPort_DataReceived(object sender, SerialDataReceivedEventArgs e)
+        {
+            string data = _serialPort.ReadLine();
+            this.Invoke(new MethodInvoker(delegate {
+                Log("[Arduino] " + data);
+                if (data.Contains("Capture Done")) {
+                    _currentPhotos++;
+                    UpdateUI();
+                }
+            }));
+        }
+
+        private void btnStart_Click(object sender, EventArgs e)
+        {
+            if (_serialPort != null && _serialPort.IsOpen) {
+                _totalPhotos = int.Parse(txtTotalPhotos.Text);
+                _currentPhotos = 0;
+                progressBar.Value = 0;
+                
+                // 아두이노 리셋 신호 (DTR)
+                _serialPort.DtrEnable = false;
+                System.Threading.Thread.Sleep(100);
+                _serialPort.DtrEnable = true;
+                
+                Log("촬영 시작: " + _totalPhotos + "장");
+            }
+        }
+
+        private void Log(string msg)
+        {
+            string time = DateTime.Now.ToString("[HH:mm:ss] ");
+            txtLog.AppendText(time + msg + Environment.NewLine);
+            File.AppendAllText("log.txt", time + msg + Environment.NewLine);
+        }
+
+        private void UpdateUI()
+        {
+            int percent = (int)((double)_currentPhotos / _totalPhotos * 100);
+            progressBar.Value = Math.Min(percent, 100);
+            lblStatus.Text = $"진행: {_currentPhotos} / {_totalPhotos}";
+        }
+    }
+}
